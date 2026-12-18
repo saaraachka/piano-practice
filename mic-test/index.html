@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piano mic test</title>
+<meta name="claude:search" content="A test bench for hearing piano notes in the browser. You play a piano or keyboard into the microphone, connect a USB MIDI keyboard, or upload a recording, and the detected notes light up on an 88-key keyboard. It has a single-note mode, a chord mode using a small machine-learning model, a target practice check and a mic-versus-MIDI accuracy score. Looks like a black piano fallboard with ivory keys and a red felt strip.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#0f0f11);--ink:light-dark(#141414,#ecebe7);--mute:light-dark(#5d5b57,#a5a29b);--panel:light-dark(#fff,#1a1a1d);--line:light-dark(#dcd9d2,#2c2c30);--red:#d0281d;--blue:#2f6fe0;--green:#1f9d55;--board:#0c0c0d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:4px 0 6px;font-weight:700}
+h2{font-size:20px;margin:0 0 8px}
+p{margin:0 0 10px;max-width:70ch}
+.lede{color:var(--mute)}
+.stage{background:var(--board);color:#f3f1ec;padding:18px 0 0;margin-top:14px}
+.read{max-width:1240px;margin:0 auto;padding:0 16px 14px;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline}
+#notes{font-size:clamp(40px,8vw,76px);font-weight:700;line-height:1;min-height:1em;letter-spacing:-.01em}
+#sub{color:#b9b5ad;font-size:15px}
+.felt{height:6px;background:var(--red)}
+#kb{display:block;width:100%;height:auto;background:var(--board)}
+.legend{max-width:1240px;margin:0 auto;padding:8px 16px 12px;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:#c9c5bd}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin-top:18px}
+section.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button,select,input[type=file]{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.on{background:var(--red);border-color:var(--red);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+label{font-size:15px;color:var(--mute)}
+input[type=range]{width:160px;accent-color:var(--red)}
+.big{font-size:34px;font-weight:700;line-height:1.1}
+.ok{color:var(--green)}.bad{color:var(--red)}
+.msg{font-size:15px;color:var(--mute)}
+.msg.warn{color:var(--red)}
+.stat{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:6px}
+.stat b{display:block;font-size:28px;line-height:1.1}
+.stat span{font-size:13px;color:var(--mute)}
+#roll{width:100%;height:220px;display:block;background:var(--bg);border:1px solid var(--line);border-radius:6px;margin-top:8px}
+#list{font-size:15px;max-height:220px;overflow:auto;margin-top:8px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}.bar div{height:100%;width:0;background:var(--red)}
+details{margin-top:18px}summary{cursor:pointer;font-weight:600;min-height:32px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Piano mic test</h1>
+<p class="lede">Play into your phone or laptop mic and watch which notes it hears. Use it to judge whether a browser can check your playing well enough for the practice app.</p>
+</main>
+
+<div class="stage">
+  <div class="read"><div id="notes">–</div><div id="sub">Pick a mode below to start listening.</div></div>
+  <svg id="kb" viewBox="0 0 1040 150" role="img" aria-label="88-key keyboard showing detected notes"></svg>
+  <div class="felt"></div>
+  <div class="legend"><span><i style="background:var(--red)"></i>Heard by the mic</span><span><i style="background:var(--blue)"></i>Pressed on USB keyboard</span><span><i style="background:var(--green)"></i>Target to play</span></div>
+</div>
+
+<main>
+<div class="grid">
+  <section class="card">
+    <h2>1. Listen with the mic</h2>
+    <div class="row" role="group" aria-label="Mic mode">
+      <button id="mOff" class="on">Off</button>
+      <button id="mSingle">Single notes</button>
+      <button id="mChord">Chords</button>
+    </div>
+    <p class="msg" id="micMsg">Single notes is instant and light. Chords runs a small AI model (Spotify's Basic Pitch) on the last 1.5 seconds, so it lags a little.</p>
+    <div class="row"><label for="gate">Ignore sounds quieter than</label><input id="gate" type="range" min="0" max="40" value="10"><span id="gateV" class="msg"></span></div>
+    <div class="row"><label for="sens">Chord sensitivity</label><input id="sens" type="range" min="15" max="60" value="30"><span id="sensV" class="msg"></span></div>
+    <div class="stat"><div><b id="lat">–</b><span>model time per check</span></div><div><b id="lvl">–</b><span>mic level</span></div></div>
+  </section>
+
+  <section class="card">
+    <h2>2. Target practice</h2>
+    <p class="msg">This is the real question: can it tell if you hit the right keys? Ask for a target, play it, and it marks a hit when it hears every note.</p>
+    <div class="row">
+      <select id="tKind" aria-label="Target type"><option value="n">Single notes, C4 to C5</option><option value="w">Single notes, C3 to C6</option><option value="c">Triads around middle C</option></select>
+      <button id="tGo">Give me a target</button><button id="tSkip" disabled>Skip</button>
+    </div>
+    <div class="row"><label><input type="checkbox" id="anyOct"> Count the right note in any octave</label></div>
+    <div class="big" id="tShow">–</div>
+    <div class="stat"><div><b id="tHit">0</b><span>hits</span></div><div><b id="tMiss">0</b><span>skipped</span></div><div><b id="tTime">–</b><span>average time to a hit</span></div></div>
+  </section>
+
+  <section class="card">
+    <h2>3. USB keyboard (MIDI)</h2>
+    <p class="msg">If your keyboard plugs in by USB, the browser can read your keys exactly, with no mic. Works in Chrome, Edge and Firefox, not Safari. Turn the mic on too and it scores the mic against the real keys.</p>
+    <div class="row"><button id="midiBtn">Connect keyboard</button><span class="msg" id="midiMsg"></span></div>
+    <div class="stat"><div><b id="cAgree">–</b><span>keys the mic also heard</span></div><div><b id="cDelay">–</b><span>average mic delay</span></div><div><b id="cFalse">0</b><span>notes the mic made up</span></div></div>
+    <div class="row"><button id="cReset">Reset score</button></div>
+  </section>
+
+  <section class="card">
+    <h2>4. Upload a recording</h2>
+    <p class="msg">Record a voice memo of yourself playing (10 to 60 seconds), then pick it here. This works anywhere, even where the live mic is blocked.</p>
+    <div class="row"><input type="file" id="file" accept="audio/*,video/*"></div>
+    <div class="bar"><div id="prog"></div></div>
+    <p class="msg" id="upMsg"></p>
+    <canvas id="roll" aria-label="Piano roll of detected notes"></canvas>
+    <div id="list"></div>
+  </section>
+</div>
+
+<details>
+<summary>What to try, and what counts as good enough</summary>
+<p>Single notes: play slow scales across the keyboard. Watch for octave jumps (C4 showing as C5) and for low notes below C2, which are the hardest for any pitch tracker.</p>
+<p>Chords: hold a few triads, then try a left-hand bass note under a right-hand chord. The model may add a ghost note an octave away, or miss a soft inner note.</p>
+<p>For a practice app, roughly nine hits out of ten on target practice, with no made-up notes, is good enough to be helpful. If chords fall well short of that, a USB keyboard is the reliable route.</p>
+</details>
+</main>
+
+<script src="lib.js"></script>
+<script src="model.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const NAMES=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+const nm=m=>NAMES[m%12]+(Math.floor(m/12)-1);
+const isBlack=m=>[1,3,6,8,10].includes(m%12);
+
+// keyboard
+const kb=$('kb'),keys={};
+{let x=0,out='';const W=1040/52;const whites=[],blacks=[];
+for(let m=21;m<=108;m++){if(!isBlack(m)){whites.push([m,x]);x+=W}else blacks.push([m,x-W*0.32])}
+for(const [m,xx] of whites) out+=`<rect id="k${m}" x="${xx+0.5}" y="0" width="${W-1}" height="150" rx="2" fill="#f4f1ea"/>`;
+for(const [m,xx] of blacks) out+=`<rect id="k${m}" x="${xx}" y="0" width="${W*0.64}" height="94" rx="2" fill="#1b1b1d"/>`;
+for(const [m,xx] of whites) if(m%12===0) out+=`<text x="${xx+W/2}" y="140" text-anchor="middle" font-size="9" fill="#77736b">${nm(m)}</text>`;
+kb.innerHTML=out;for(let m=21;m<=108;m++)keys[m]=$('k'+m);}
+
+let heard=new Set(),pressed=new Set(),target=[];
+function paint(){
+  for(let m=21;m<=108;m++){const k=keys[m];const b=isBlack(m);
+    k.setAttribute('fill',heard.has(m)?'#d0281d':pressed.has(m)?'#2f6fe0':b?'#1b1b1d':'#f4f1ea');
+    if(target.includes(m)){k.setAttribute('stroke','#1f9d55');k.setAttribute('stroke-width','4')}else k.removeAttribute('stroke');}
+  const list=[...heard].sort((a,b)=>a-b);
+  $('notes').textContent=list.length?list.map(nm).join(' '):(pressed.size?[...pressed].sort((a,b)=>a-b).map(nm).join(' '):'–');
+}
+paint();
+
+// mic
+let ctx,stream,src,analyser,proc,mode='off',ring,ringPos=0,raf,loopOn=false;
+const pd={det:null,buf:null};
+const setMsg=(t,warn)=>{$('micMsg').textContent=t;$('micMsg').className='msg'+(warn?' warn':'')};
+$('gate').oninput=()=>$('gateV').textContent=$('gate').value==0?'nothing':'level '+$('gate').value;$('gate').oninput();
+$('sens').oninput=()=>$('sensV').textContent=$('sens').value<25?'catches more, more ghosts':$('sens').value>40?'only clear notes':'balanced';$('sens').oninput();
+
+async function startMic(){
+  if(stream)return true;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){setMsg('This browser view has no microphone access. Inside Claude the live mic is blocked, so use the upload test here, or open your own hosted copy of this page.',true);return false}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(e){setMsg('The mic was blocked ('+(e.name||'error')+'). Inside Claude the live mic is not allowed, so use the upload test here, or open your own hosted copy of this page.',true);return false}
+  ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+  src=ctx.createMediaStreamSource(stream);
+  analyser=ctx.createAnalyser();analyser.fftSize=4096;src.connect(analyser);
+  ring=new Float32Array(Math.round(ctx.sampleRate*1.5));
+  proc=ctx.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);for(let i=0;i<d.length;i++){ring[ringPos]=d[i];ringPos=(ringPos+1)%ring.length}};
+  const sink=ctx.createGain();sink.gain.value=0;src.connect(proc);proc.connect(sink);sink.connect(ctx.destination);
+  pd.det=PT.PitchDetector.forFloat32Array(analyser.fftSize);pd.buf=new Float32Array(analyser.fftSize);
+  return true;
+}
+function stopMic(){mode='off';loopOn=false;cancelAnimationFrame(raf);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(ctx){ctx.close();ctx=null}setHeard([]);$('lvl').textContent='–';$('lat').textContent='–';$('sub').textContent='Mic is off.'}
+function rmsLevel(a){let s=0;for(const v of a)s+=v*v;return Math.sqrt(s/a.length)}
+const levelOf=r=>Math.max(0,Math.round(100+20*Math.log10(r+1e-9))/1.5);
+function gateOk(r){return levelOf(r)>=+$('gate').value+8}
+
+function setHeard(arr){
+  const next=new Set(arr);const now=performance.now();
+  for(const m of next) if(!heard.has(m)) onMicOnset(m,now);
+  heard=next;paint();checkTarget();
+}
+
+// single note loop
+let lastM=null,stable=0;
+function singleLoop(){
+  if(mode!=='single')return;
+  analyser.getFloatTimeDomainData(pd.buf);
+  const r=rmsLevel(pd.buf);$('lvl').textContent=levelOf(r).toFixed(0);
+  const [f,clar]=pd.det.findPitch(pd.buf,ctx.sampleRate);
+  if(gateOk(r)&&clar>0.9&&f>26&&f<4400){
+    const mf=69+12*Math.log2(f/440),m=Math.round(mf),c=Math.round((mf-m)*100);
+    if(m===lastM)stable++;else{lastM=m;stable=0}
+    if(stable>=2){setHeard([m]);$('sub').textContent=f.toFixed(1)+' Hz, '+(c>=0?'+':'')+c+' cents, clarity '+clar.toFixed(2)}
+  }else{stable=0;lastM=null;if(heard.size)setHeard([]);$('sub').textContent='Listening for one note at a time…'}
+  raf=requestAnimationFrame(singleLoop);
+}
+
+// chord loop
+let bp,bpReady;
+function loadModel(){if(!bpReady){bpReady=(async()=>{try{await PT.tf.setBackend('webgl')}catch(e){await PT.tf.setBackend('cpu')}await PT.tf.ready();const w=Uint8Array.from(atob(window.BP_WEIGHTS),c=>c.charCodeAt(0)).buffer;bp=new PT.BasicPitch(PT.tf.loadGraphModel(PT.tf.io.fromMemory(Object.assign({},window.BP_MODEL,{weightData:w}))));await bp.model;return true})()}return bpReady}
+async function to22k(samples,rate){
+  const n=Math.ceil(samples.length*22050/rate);const oc=new OfflineAudioContext(1,n,22050);
+  const b=oc.createBuffer(1,samples.length,rate);b.copyToChannel(samples,0);const s=oc.createBufferSource();s.buffer=b;s.connect(oc.destination);s.start();
+  return (await oc.startRendering()).getChannelData(0);
+}
+async function runModel(x22,onPct){
+  const fr=[],on=[],co=[];
+  await bp.evaluateModel(x22,(f,o,c)=>{fr.push(...f);on.push(...o);co.push(...c)},onPct||(()=>{}));
+  const th=+$('sens').value/100;
+  return PT.noteFramesToTime(PT.outputToNotesPoly(fr,on,Math.min(0.8,th+0.2),th,5));
+}
+async function chordLoop(){
+  loopOn=true;
+  while(loopOn&&mode==='chord'){
+    const t0=performance.now();
+    const win=new Float32Array(ring.length);win.set(ring.subarray(ringPos));win.set(ring.subarray(0,ringPos),ring.length-ringPos);
+    const recent=win.subarray(win.length-Math.round(ctx.sampleRate*0.3));const r=rmsLevel(recent);$('lvl').textContent=levelOf(r).toFixed(0);
+    if(gateOk(r)){
+      const notes=await runModel(await to22k(win,ctx.sampleRate));
+      const end=1.5;const now=notes.filter(n=>n.startTimeSeconds+n.durationSeconds>end-0.35).map(n=>n.pitchMidi);
+      if(mode!=='chord')break;
+      setHeard(now);const ms=performance.now()-t0;$('lat').textContent=Math.round(ms)+' ms';
+      $('sub').textContent='Checks the last 1.5 s about every '+Math.max(150,Math.round(ms))+' ms, on '+PT.tf.getBackend();
+    }else{if(heard.size)setHeard([]);$('sub').textContent='Listening for chords…'}
+    const wait=Math.max(0,150-(performance.now()-t0));await new Promise(res=>setTimeout(res,wait));
+  }
+}
+const modeBtns={off:$('mOff'),single:$('mSingle'),chord:$('mChord')};
+function showMode(m){for(const k in modeBtns)modeBtns[k].classList.toggle('on',k===m)}
+async function setMode(m){
+  if(m==='off'){stopMic();showMode('off');return}
+  if(!await startMic()){showMode('off');return}
+  mode=m;showMode(m);setHeard([]);cancelAnimationFrame(raf);loopOn=false;
+  if(m==='single'){$('lat').textContent='under 50 ms';setMsg('Play one note at a time. Chords will confuse this mode.');singleLoop()}
+  else{setMsg('Loading the chord model…');$('sub').textContent='Loading the chord model…';
+    try{await loadModel()}catch(e){setMsg('The chord model could not load: '+e.message,true);return}
+    setMsg('Hold chords for a moment. Expect a short lag while it listens.');chordLoop()}
+}
+modeBtns.off.onclick=()=>setMode('off');modeBtns.single.onclick=()=>setMode('single');modeBtns.chord.onclick=()=>setMode('chord');
+
+// MIDI and comparison
+let midiOn=false,pending=[],agree=0,total=0,delays=[],falseN=0,lastOn={};
+function midiNote(on,m){
+  const t=performance.now();
+  if(on){pressed.add(m);lastOn[m]=t;if(mode!=='off'){pending.push({m,t});total++}}else pressed.delete(m);
+  paint();if(mode==='off')checkTarget();
+}
+function onMicOnset(m,now){
+  if(!midiOn)return;
+  const p=pending.find(x=>x.m===m);
+  if(p){agree++;delays.push(now-p.t);pending=pending.filter(x=>x!==p)}
+  else if(!pressed.has(m)&&!(lastOn[m]&&now-lastOn[m]<2500)){falseN++}
+  showCmp();
+}
+setInterval(()=>{const now=performance.now();const old=pending.filter(x=>now-x.t>1500);if(old.length){pending=pending.filter(x=>now-x.t<=1500);showCmp()}},300);
+function showCmp(){
+  $('cAgree').textContent=total?agree+' of '+total:'–';
+  $('cDelay').textContent=delays.length?Math.round(delays.reduce((a,b)=>a+b,0)/delays.length)+' ms':'–';
+  $('cFalse').textContent=falseN;
+}
+$('cReset').onclick=()=>{pending=[];agree=0;total=0;delays=[];falseN=0;showCmp()};
+$('midiBtn').onclick=async()=>{
+  if(!navigator.requestMIDIAccess){$('midiMsg').textContent='This browser has no MIDI support. Safari and Claude\'s page viewer don\'t allow it; Chrome or Edge on a computer does.';return}
+  try{const acc=await navigator.requestMIDIAccess();
+    const hook=()=>{let n=0;for(const inp of acc.inputs.values()){n++;inp.onmidimessage=e=>{const [s,d,v]=e.data;const c=s&0xf0;if(c===0x90&&v>0)midiNote(true,d);else if(c===0x80||(c===0x90&&v===0))midiNote(false,d)}}
+      $('midiMsg').textContent=n?'Listening to '+[...acc.inputs.values()].map(i=>i.name).join(', '):'No keyboard found. Plug it in by USB and it will appear here.'};
+    acc.onstatechange=hook;hook();midiOn=true;$('midiBtn').classList.add('on');$('midiBtn').textContent='Keyboard connected';
+  }catch(e){$('midiMsg').textContent='MIDI access was blocked ('+(e.name||'error')+'). Inside Claude it is not allowed; open your own hosted copy in Chrome.'}
+};
+
+// target practice
+let tStart=0,hits=0,miss=0,times=[],tDone=false;
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function newTarget(){
+  const k=$('tKind').value;
+  if(k==='n')target=[pick([60,62,64,65,67,69,71,72])];
+  else if(k==='w'){target=[48+Math.floor(Math.random()*37)]}
+  else{const root=pick([48,50,52,53,55,57,60,62,64,65,67]);target=[root,root+([0,5,7].includes(root%12)?4:3),root+7]}
+  tStart=performance.now();tDone=false;$('tShow').textContent='Play '+target.map(nm).join(' ');$('tShow').className='big';$('tSkip').disabled=false;paint();
+}
+function checkTarget(){
+  if(!target.length||tDone)return;
+  const got=new Set(mode==='off'?[...pressed]:[...heard]);
+  const any=$('anyOct').checked;const pcs=new Set([...got].map(m=>m%12));
+  if(target.every(m=>any?pcs.has(m%12):got.has(m))){
+    tDone=true;hits++;times.push(performance.now()-tStart);
+    const extra=[...got].filter(m=>!target.includes(m));
+    $('tShow').textContent='Hit '+target.map(nm).join(' ')+(extra.length?' (also heard '+extra.map(nm).join(' ')+')':'');$('tShow').className='big ok';
+    showT();setTimeout(newTarget,1200);
+  }
+}
+function showT(){$('tHit').textContent=hits;$('tMiss').textContent=miss;$('tTime').textContent=times.length?(times.reduce((a,b)=>a+b,0)/times.length/1000).toFixed(1)+' s':'–'}
+$('tGo').onclick=newTarget;
+$('tSkip').onclick=()=>{if(!tDone){miss++;showT()}newTarget()};
+
+// upload
+const roll=$('roll');
+function drawRoll(notes,dur){
+  const w=roll.clientWidth,h=roll.clientHeight,dpr=devicePixelRatio||1;roll.width=w*dpr;roll.height=h*dpr;const g=roll.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,w,h);
+  if(!notes.length)return;
+  const lo=Math.min(...notes.map(n=>n.pitchMidi))-2,hi=Math.max(...notes.map(n=>n.pitchMidi))+2,rh=h/(hi-lo+1);
+  g.fillStyle=getComputedStyle(document.body).color;g.globalAlpha=.08;
+  for(let m=lo;m<=hi;m++)if(m%12===0)g.fillRect(0,h-(m-lo+1)*rh,w,1);g.globalAlpha=1;
+  g.fillStyle='#d0281d';
+  for(const n of notes)g.fillRect(n.startTimeSeconds/dur*w,h-(n.pitchMidi-lo+1)*rh,Math.max(2,n.durationSeconds/dur*w),Math.max(2,rh-1));
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('upMsg').textContent='Loading the model…';$('list').textContent='';$('prog').style.width='0%';
+  try{
+    await loadModel();
+    const ac=new (window.AudioContext||window.webkitAudioContext)();
+    const buf=await ac.decodeAudioData(await f.arrayBuffer());ac.close();
+    if(buf.duration>180)throw new Error('the recording is over 3 minutes, so try a shorter one');
+    const mono=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)mono[i]+=d[i]/buf.numberOfChannels}
+    $('upMsg').textContent='Listening to '+buf.duration.toFixed(1)+' seconds…';
+    const t0=performance.now();
+    const notes=await runModel(await to22k(mono,buf.sampleRate),p=>{$('prog').style.width=Math.round(p*100)+'%'});
+    $('prog').style.width='100%';
+    notes.sort((a,b)=>a.startTimeSeconds-b.startTimeSeconds);
+    $('upMsg').textContent='Found '+notes.length+' notes in '+((performance.now()-t0)/1000).toFixed(1)+' s of processing.';
+    drawRoll(notes,buf.duration);
+    const groups=[];for(const n of notes){const g=groups[groups.length-1];if(g&&n.startTimeSeconds-g.t<0.07)g.n.push(n.pitchMidi);else groups.push({t:n.startTimeSeconds,n:[n.pitchMidi]})}
+    $('list').textContent='';
+    for(const g of groups){const d=document.createElement('div');d.textContent=g.t.toFixed(2)+' s   '+g.n.sort((a,b)=>a-b).map(nm).join(' ');$('list').appendChild(d)}
+    const all=new Set();notes.forEach(n=>all.add(n.pitchMidi));heard=all;paint();setTimeout(()=>{heard=new Set();paint()},2500);
+  }catch(err){$('upMsg').textContent='Could not read that file: '+err.message}
+};
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "piano-practice-build",
+  "private": true,
+  "scripts": {
+    "build:lib": "esbuild entry.js --bundle --format=iife --global-name=PT --minify --platform=browser --outfile=../mic-test/lib.js"
+  },
+  "dependencies": {
+    "@spotify/basic-pitch": "1.0.1",
+    "pitchy": "4.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
